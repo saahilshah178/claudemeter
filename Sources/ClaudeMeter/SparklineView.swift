@@ -394,13 +394,29 @@ struct SparklineView: View {
     private var xAxisDates: [Date] {
         let span = xEnd.timeIntervalSince(xStart)
         guard span > 0, span.isFinite else { return [] }
-        let step: TimeInterval = kind == .fiveHour ? 3600 : 24 * 3600
         let margin = span * Self.edgeMargin
+
+        // Weekday names go at local midnight, where each day begins. Counted from the period's
+        // start they stood at the reset's time of day, so a cap early on Sunday was drawn beside
+        // "Sat". Stepped by the calendar, since a day is not 24 hours across a clock change.
+        guard kind == .fiveHour else {
+            let calendar = Calendar.current
+            var midnights: [Date] = []
+            var day = calendar.startOfDay(for: xStart)
+            while let next = calendar.date(byAdding: .day, value: 1, to: day), next < xEnd {
+                midnights.append(next)
+                day = next
+            }
+            return midnights.filter {
+                $0.timeIntervalSince(xStart) >= margin && xEnd.timeIntervalSince($0) >= margin
+            }
+        }
 
         // Anchored on the period's own start rather than on clock boundaries: the 5-hour window
         // opens at :20 past on this account, so hour-aligned ticks would drift relative to the
         // period while these stay fixed to it.
         var dates: [Date] = []
+        let step: TimeInterval = 3600
         var offset = step
         while offset < span {
             dates.append(xStart.addingTimeInterval(offset))
