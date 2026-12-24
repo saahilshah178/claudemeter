@@ -566,11 +566,13 @@ extension UsageSnapshot {
     }
 }
 
-/// What the always-visible menu bar item renders. All four variants read the same computed
-/// values, so this is a single switch rather than four code paths. The formatting lives in
+/// What the always-visible menu bar item renders. All variants read the same computed
+/// values, so this is a single switch rather than separate code paths. The formatting lives in
 /// `UsageCore` (see `MenuBarLabelText`) so it can be tested without SwiftUI.
 public enum MenuBarFormat: String, Codable, Sendable, CaseIterable {
-    /// `42% → 63%` — utilization now and projected at reset. Default.
+    /// `42|63` — weekly and Fable utilization. Default.
+    case weeklyAndFable
+    /// `42% → 63%` — utilization now and projected at reset.
     case percentAndPace
     /// `42%`
     case percent
@@ -581,6 +583,7 @@ public enum MenuBarFormat: String, Codable, Sendable, CaseIterable {
 
     public var settingsLabel: String {
         switch self {
+        case .weeklyAndFable: "42|63   (weekly and Fable)"
         case .percentAndPace: "42% → 63%   (now and projected)"
         case .percent: "42%   (just the percentage)"
         case .percentAndTimeLeft: "42% · 2h41m   (percentage and time to reset)"

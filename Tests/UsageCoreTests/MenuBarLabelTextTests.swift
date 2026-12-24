@@ -19,11 +19,11 @@ struct MenuBarLabelTextTests {
 
     private func label(
         _ format: MenuBarFormat, percent: Double? = 42, projectedAtReset: Double? = nil,
-        resetsAt: Date? = nil
+        resetsAt: Date? = nil, weekly: Double? = nil, fable: Double? = nil
     ) -> String {
         MenuBarLabelText.text(
             format: format, percent: percent, projectedAtReset: projectedAtReset,
-            resetsAt: resetsAt, now: Self.now)
+            resetsAt: resetsAt, weekly: weekly, fable: fable, now: Self.now)
     }
 
     // MARK: - One format at a time
@@ -35,6 +35,15 @@ struct MenuBarLabelTextTests {
             label(.iconOnly, percent: 93.5, projectedAtReset: 120, resetsAt: reset(inMinutes: 161))
                 == "")
         #expect(label(.iconOnly, percent: nil) == "")
+    }
+
+    @Test("weeklyAndFable renders weekly first, and a dash for a side with no reading")
+    func weeklyAndFable() {
+        #expect(label(.weeklyAndFable, weekly: 50.4, fable: 12) == "50|12")
+        #expect(label(.weeklyAndFable, weekly: 0, fable: 100) == "0|100")
+        #expect(label(.weeklyAndFable, weekly: 50, fable: nil) == "50|\u{2014}")
+        #expect(label(.weeklyAndFable, weekly: Double.nan, fable: 12) == "\u{2014}|12")
+        #expect(label(.weeklyAndFable, weekly: nil, fable: nil) == "\u{2014}")
     }
 
     @Test("percent renders the integer percentage and nothing else")
@@ -61,9 +70,11 @@ struct MenuBarLabelTextTests {
     @Test("Every format is covered, so no case falls through to an empty label")
     func everyFormatProducesItsOwnText() {
         let texts = MenuBarFormat.allCases.map {
-            label($0, percent: 42, projectedAtReset: 63, resetsAt: reset(inMinutes: 161))
+            label(
+                $0, percent: 42, projectedAtReset: 63, resetsAt: reset(inMinutes: 161),
+                weekly: 42, fable: 63)
         }
-        #expect(texts == ["42% \u{2192} 63%", "42%", "42% \u{b7} 2h41m", ""])
+        #expect(texts == ["42|63", "42% \u{2192} 63%", "42%", "42% \u{b7} 2h41m", ""])
     }
 
     /// The settings screen advertises each format with a literal example. If the formatter and
@@ -73,7 +84,8 @@ struct MenuBarLabelTextTests {
     func settingsLabelsMatchOutput() {
         for format in MenuBarFormat.allCases where format != .iconOnly {
             let produced = label(
-                format, percent: 42, projectedAtReset: 63, resetsAt: reset(inMinutes: 161))
+                format, percent: 42, projectedAtReset: 63, resetsAt: reset(inMinutes: 161),
+                weekly: 42, fable: 63)
             #expect(format.settingsLabel.hasPrefix(produced))
         }
     }

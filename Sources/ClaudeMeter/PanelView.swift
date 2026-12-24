@@ -1181,6 +1181,7 @@ struct PanelView: View {
             if let next = model.nextAttemptAt {
                 detail += " · retrying in \(MenuBarLabelText.compactDuration(until: next, now: now))"
             }
+            if model.isConnectionDown { detail += " · reconnecting automatically" }
             detail += ". The statistics below come from your local transcripts and are unaffected."
             return notice(
                 symbol: "wifi.slash",

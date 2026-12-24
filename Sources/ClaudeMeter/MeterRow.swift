@@ -324,7 +324,11 @@ struct MeterRow: View {
             cap.timeIntervalSince1970.isFinite
         else { return nil }
         guard cap.timeIntervalSince(now) >= 60 else { return "hits 100% now" }
-        return "hits 100% in " + MenuBarLabelText.compactDuration(until: cap, now: now)
+        let left = MenuBarLabelText.compactDuration(until: cap, now: now)
+        guard projection.kind == .sevenDay else { return "hits 100% in " + left }
+        // Days out, the day and hour are what someone plans around. No minutes: the forecast is
+        // not that precise.
+        return "runs out " + cap.formatted(.dateTime.weekday(.abbreviated).hour()) + " · in " + left
     }
 }
 

@@ -22,13 +22,15 @@ at warning, red at critical. Severity comes from the `limits[]` entry whose `gro
 window — `session` for the 5-hour window, `weekly` for the weekly one — skipping `weekly_scoped`
 rows, since those are per-model caps rather than the window itself. Only when there is no such entry
 is severity classified from the percentage by `UsageCore`'s own thresholds. A filled dot appears in
-the centre of the ring when the projection says the window will reach 100% before it resets.
+the centre of the ring when the projection says the window will reach 100% before it resets, except
+in the default format, which keeps the ring plain.
 
-Four text formats are available (the settings labels use illustrative values):
+Five text formats are available (the settings labels use illustrative values):
 
 | Format                | Renders           | Meaning                              |
 | --------------------- | ----------------- | ------------------------------------ |
-| `percentAndPace`      | `42% → 63%`       | Utilization now, and projected at reset. Default. |
+| `weeklyAndFable`      | `42\|63`          | Weekly and Fable utilization; `—` for a limit the plan does not report. Default. |
+| `percentAndPace`      | `42% → 63%`       | Utilization now, and projected at reset. |
 | `percent`             | `42%`             | Utilization only.                    |
 | `percentAndTimeLeft`  | `42% · 2h41m`     | Utilization and time to reset.       |
 | `iconOnly`            | ring only         | No text.                             |
@@ -571,8 +573,9 @@ Several details fall out of this:
 - Concurrent callers are coalesced onto one request. The loop, a panel-open refresh and the button
   can arrive together, and two simultaneous polls would append two samples a millisecond apart, which
   the burn-rate fit reads as an infinite slope.
-- The transport backoff's first rung is the current cadence, not one second, so a network blip never
-  retries faster than the pace the app has settled on. It caps at 300 seconds.
+- A server error backs off starting at the current cadence, capped at 300 seconds. A lost connection
+  does not back off at all: the request reaches nobody, so the app retries every 5 seconds, retries
+  at once when `NWPathMonitor` reports the network back, and leaves the refresh button enabled.
 - `Retry-After` is honoured as sent but bounded to an hour, because a header asking for a day would
   otherwise park the app until it is relaunched. This endpoint sends `Retry-After: 0` while
   rate-limiting, which means "no delay supplied" rather than "retry immediately"; taking it literally

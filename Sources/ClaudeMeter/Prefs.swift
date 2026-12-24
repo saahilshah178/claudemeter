@@ -9,7 +9,7 @@ import UsageCore
 /// outside — the setting simply stops driving the behaviour it names, and both halves keep
 /// working in isolation — so there are no inline key strings anywhere in the app target.
 public enum Prefs {
-    /// `MenuBarFormat.rawValue`. Default `.percentAndPace`.
+    /// `MenuBarFormat.rawValue`. Default `.weeklyAndFable`.
     public static let menuBarFormat = "menuBarFormat"
     /// `MenuBarSource.rawValue`. Default `.automatic`.
     public static let menuBarSource = "menuBarSource"
@@ -116,7 +116,7 @@ public enum Prefs {
     /// Referencing these instead of repeating literals is what keeps a view's idea of "off"
     /// identical to the model's.
     public enum Default {
-        public static let menuBarFormat: MenuBarFormat = .percentAndPace
+        public static let menuBarFormat: MenuBarFormat = .weeklyAndFable
         public static let menuBarSource: MenuBarSource = .automatic
         public static let activeGapMinutes = 10
         public static let notificationsEnabled = false

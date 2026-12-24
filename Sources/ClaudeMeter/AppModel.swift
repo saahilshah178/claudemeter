@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Network
 import Observation
 import UsageCore
 
@@ -91,6 +92,9 @@ import UsageCore
     private static let speedupFactor: Double = 0.8
 
     private static let maximumBackoff: TimeInterval = 300
+    /// How soon to try again when the network itself is down. Flat rather than a ladder: the
+    /// request reaches nobody, so there is no budget to protect by waiting longer.
+    private static let connectionRetryInterval: TimeInterval = 5
     /// A `Retry-After` is honoured as sent, but not unboundedly: a header that asks for a day
     /// would otherwise park the app until it is relaunched.
     private static let maximumHonouredRetryAfter: TimeInterval = 3600
@@ -126,6 +130,10 @@ import UsageCore
     private var calibrationTask: Task<Void, Never>?
     private var consecutiveFailures = 0
     private var offlineSince: Date?
+    /// True while the last poll failed for want of a connection, as opposed to a server's refusal.
+    public private(set) var isConnectionDown = false
+    /// Fires a poll the moment the network returns, ahead of the next `connectionRetryInterval`.
+    private let pathMonitor = NWPathMonitor()
     private var lastScanAt: Date?
     /// Earliest the next request may be made while polls are failing. `lastUpdate` stops
     /// advancing during an outage, so the panel-open staleness gate alone would let every panel
@@ -148,6 +156,11 @@ import UsageCore
         hasStarted = true
         loadPersistedState(now: Date())
         startScan()
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in self?.connectionReturned() }
+        }
+        pathMonitor.start(queue: .main)
         // Off the main actor and not awaited here, so a slow securityd cannot delay the first
         // panel. The first poll answers the same question a moment later anyway.
         Task { [weak self] in
@@ -191,9 +204,19 @@ import UsageCore
     /// the app has already committed to. A poll still in flight is not cancelled: the restarted
     /// loop coalesces onto it the same way a panel-open refresh does.
     private func restartPollLoop() {
+        restartPollLoop(after: delayBeforeNextPoll(now: Date()))
+    }
+
+    private func restartPollLoop(after delay: TimeInterval) {
         pollTask?.cancel()
-        let delay = delayBeforeNextPoll(now: Date())
         pollTask = Task { [weak self] in await self?.runPollLoop(after: delay) }
+    }
+
+    /// Only a connection failure is cut short here. A rate limit or a server error has nothing to
+    /// do with the network coming back, and keeps the wait it was given.
+    private func connectionReturned() {
+        guard isConnectionDown else { return }
+        restartPollLoop(after: 0)
     }
 
     /// How long the restarted loop waits before its first request: enough to keep the new cadence
@@ -241,6 +264,8 @@ import UsageCore
         if let nextAttemptNotBefore, now < nextAttemptNotBefore { return }
 
         _ = await performPoll()
+        // The loop may be asleep for a whole cadence; an outage found here must not wait it out.
+        if isConnectionDown { restartPollLoop(after: Self.connectionRetryInterval) }
         if force { startScan() } else { maybeRescan(now: Date()) }
     }
 
@@ -566,11 +591,13 @@ import UsageCore
             case .signInRequired:
                 signInExpiresAt = nil
                 return settle(.staleCredentials)
-            case .unavailable(let reason):
+            case .unavailable(let reason, let connectionDown):
                 // The renewal failed for a reason that may not last — no network, a 500. If the
                 // token still has life in it the request is worth making anyway.
                 guard !resolved.credentials.isExpired(asOf: now) else {
-                    return fail(reason: reason, now: now)
+                    return connectionDown
+                        ? failConnection(reason: reason, now: now)
+                        : fail(reason: reason, now: now)
                 }
                 usable = resolved
             }
@@ -611,8 +638,10 @@ import UsageCore
                             return await retryAfterRenewal(with: credential.credentials, now: now)
                         case .signInRequired:
                             return settleAfterRefusal(.staleCredentials, now: now)
-                        case .unavailable:
-                            return fail(reason: error.description, now: now)
+                        case .unavailable(let reason, let connectionDown):
+                            return connectionDown
+                                ? failConnection(reason: reason, now: now)
+                                : fail(reason: error.description, now: now)
                         }
                     case .waitForClaudeCode, .useStored:
                         // The server refused a token whose stored deadline may still be in the
@@ -650,7 +679,9 @@ import UsageCore
                 nextAttemptNotBefore = now.addingTimeInterval(delay)
                 return delay
 
-            case .httpStatus, .transport, .decoding:
+            case .transport:
+                return failConnection(reason: error.description, now: now)
+            case .httpStatus, .decoding:
                 return fail(reason: error.description, now: now)
             }
         } catch {
@@ -667,7 +698,7 @@ import UsageCore
         /// The refresh token is gone, expired, or refused. Only a new credential helps.
         case signInRequired
         /// The refresh could not be completed for a reason that may not last.
-        case unavailable(String)
+        case unavailable(String, connectionDown: Bool)
     }
 
     /// Renews the credential the user dedicated to this app.
@@ -685,9 +716,12 @@ import UsageCore
             }
             return .renewed(renewed)
         } catch let error as TokenRefreshError {
-            return error.requiresSignIn ? .signInRequired : .unavailable(error.description)
+            if error.requiresSignIn { return .signInRequired }
+            var connectionDown = false
+            if case .transport = error { connectionDown = true }
+            return .unavailable(error.description, connectionDown: connectionDown)
         } catch {
-            return .unavailable(message(for: error))
+            return .unavailable(message(for: error), connectionDown: false)
         }
     }
 
@@ -721,7 +755,9 @@ import UsageCore
                 let delay = max(backoff, pollInterval)
                 nextAttemptNotBefore = now.addingTimeInterval(delay)
                 return delay
-            case .httpStatus, .transport, .decoding:
+            case .transport:
+                return failConnection(reason: error.description, now: now)
+            case .httpStatus, .decoding:
                 return fail(reason: error.description, now: now)
             }
         } catch {
@@ -730,6 +766,7 @@ import UsageCore
     }
 
     private func apply(_ fresh: UsageSnapshot, now: Date) {
+        isConnectionDown = false
         snapshot = fresh
         lastUpdate = fresh.fetchedAt
         consecutiveFailures = 0
@@ -756,6 +793,7 @@ import UsageCore
     /// the cheap half of a poll, so these states keep the normal cadence and stay open to a
     /// panel-open refresh — that is how a token Claude Code just rotated is picked up at once.
     private func settle(_ state: DataHealth) -> TimeInterval {
+        isConnectionDown = false
         consecutiveFailures = 0
         offlineSince = nil
         nextAttemptNotBefore = nil
@@ -776,6 +814,7 @@ import UsageCore
     /// is deliberately left alone: these are not outages, and the panel must not start reporting
     /// how long the numbers have been stale for a credential problem.
     private func settleAfterRefusal(_ state: DataHealth, now: Date) -> TimeInterval {
+        isConnectionDown = false
         consecutiveFailures += 1
         setHealth(state)
         let delay = backoffDelay()
@@ -784,16 +823,31 @@ import UsageCore
     }
 
     private func fail(reason: String, now: Date) -> TimeInterval {
+        isConnectionDown = false
         consecutiveFailures += 1
+        markOffline(reason: reason, now: now)
+        let delay = backoffDelay()
+        nextAttemptNotBefore = now.addingTimeInterval(delay)
+        return delay
+    }
+
+    /// No connection, so no backoff and no gate: the loop retries every few seconds, and a panel
+    /// open or the refresh button may retry at once.
+    private func failConnection(reason: String, now: Date) -> TimeInterval {
+        isConnectionDown = true
+        consecutiveFailures = 0
+        nextAttemptNotBefore = nil
+        markOffline(reason: reason, now: now)
+        return Self.connectionRetryInterval
+    }
+
+    private func markOffline(reason: String, now: Date) {
         // `since` is when the numbers on screen were last true, so the panel can say how old
         // the cached snapshot is. It falls back to the first failure when nothing has ever
         // succeeded, which is the cold-start-with-no-network case.
         let since = offlineSince ?? lastUpdate ?? now
         offlineSince = since
         setHealth(.offline(since: since, reason: reason))
-        let delay = backoffDelay()
-        nextAttemptNotBefore = now.addingTimeInterval(delay)
-        return delay
     }
 
     // MARK: - Adaptive cadence
@@ -849,8 +903,8 @@ import UsageCore
         restartPollLoop()
     }
 
-    /// First rung is the current cadence, so a transport blip never retries faster than the pace
-    /// the app has settled on.
+    /// First rung is the current cadence, so a server error never retries faster than the pace
+    /// the app has settled on. A lost connection does not come through here; see `failConnection`.
     private func backoffDelay() -> TimeInterval {
         let step = Double(max(1, consecutiveFailures) - 1)
         return min(pollInterval * pow(2, step), Self.maximumBackoff)

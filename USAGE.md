@@ -31,7 +31,8 @@ Set these under Settings → Menu bar.
 
 | Setting label | Example | What it shows |
 | --- | --- | --- |
-| `42% → 63%   (now and projected)` | `42% → 63%` | Current utilization and the projection at the window's reset. This is the default. |
+| `42\|63   (weekly and Fable)` | `42\|63` | Weekly utilization, then the Fable weekly limit. A limit your plan does not report shows as `—`. This is the default. |
+| `42% → 63%   (now and projected)` | `42% → 63%` | Current utilization and the projection at the window's reset. |
 | `42%   (just the percentage)` | `42%` | Current utilization only. |
 | `42% · 2h41m   (percentage and time to reset)` | `42% · 2h41m` | Current utilization and time until the window resets. |
 | `Icon only` | *(ring alone)* | No text. |
@@ -66,7 +67,7 @@ on whether the response carried a matching `limits[]` entry for that window at a
 that entry had a severity — and per-model scoped entries are excluded from the match. The two need
 not agree, which is why the API's value wins where it exists.
 
-A **filled dot in the centre of the ring** means the window being shown is on pace to reach 100%
+Except in the default `42|63` format, a **filled dot in the centre of the ring** means the window being shown is on pace to reach 100%
 *before* it resets (never for a model's own limit, which has no forecast) — the fitted burn rate crosses the cap earlier than the reset time. It is the one piece of
 forecast information in the menu bar, and it is the same condition that drives the red `hits 100% in
 …` line in the panel.
@@ -169,7 +170,7 @@ clock, and each clause appears only when it has something to say:
   handed to a sub-agent keeps spending after the last message the app has seen, so their presence
   holds the burst open longer.
 
-**The cap line.** `hits 100% in 1h20m`, in red with a warning triangle, appears when the window is on
+**The cap line.** `hits 100% in 1h20m`, or `runs out Sat 4 AM · in 2d14h` for the weekly window, in red with a warning triangle, appears when the window is on
 pace to exhaust before it resets. This is the same condition as the menu bar's cap dot.
 
 An `Extra usage spend limit reached` line appears beneath the meters when the API reports that state.
@@ -520,7 +521,9 @@ While offline:
   offline notice says this explicitly.
 - The menu bar item shows a crossed-out Wi-Fi badge while it is offline, and keeps showing the last
   reading beside it. The panel is still the authority on how old that reading is.
-- The notice tells you when the next attempt is due, which is the app's own backoff rather than the
+- If the connection itself is down, the app retries every 5 seconds and again the moment the network
+  returns. The refresh button stays enabled, so you can also force a retry yourself.
+- If the server answered with an error, the notice tells you when the next attempt is due, which is the app's own backoff rather than the
   server's `Retry-After`. This endpoint answers a 429 with `Retry-After: 0`, which means "no delay
   supplied" and not "retry immediately", so surfacing it would contradict what the app actually does.
 - On a first launch with no network there is nothing cached, so the meters are hidden rather than

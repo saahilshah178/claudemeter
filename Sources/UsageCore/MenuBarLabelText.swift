@@ -5,8 +5,8 @@ import Foundation
 /// The text half of the menu bar item — everything to the right of the rasterised ring.
 ///
 /// This is the one presentation type that lives in `UsageCore` rather than the app target:
-/// `MenuBarExtra`'s label can only be built from `Text` and `Image`, so all four formats
-/// collapse to a single string, and a string is testable without instantiating SwiftUI.
+/// `MenuBarExtra`'s label can only be built from `Text` and `Image`, so every format
+/// collapses to a single string, and a string is testable without instantiating SwiftUI.
 ///
 /// The caller supplies `now` instead of this reading the clock, so the countdown is a pure
 /// function of its arguments and a poll can be replayed at a fixed instant.
@@ -34,14 +34,21 @@ public enum MenuBarLabelText {
     /// The text beside the ring for a given format. Empty string for `.iconOnly`.
     ///
     /// Without a percentage there is nothing to decorate, so a nil `percent` renders
-    /// `—` for every text format rather than a bare pace or countdown.
+    /// `—` for every text format rather than a bare pace or countdown. `weekly` and `fable`
+    /// feed `.weeklyAndFable` alone; a side the plan does not report reads `—`, so the two
+    /// positions never change meaning.
     public static func text(
         format: MenuBarFormat, percent: Double?, projectedAtReset: Double?,
-        resetsAt: Date?, now: Date
+        resetsAt: Date?, weekly: Double? = nil, fable: Double? = nil, now: Date
     ) -> String {
         switch format {
         case .iconOnly:
             return ""
+
+        case .weeklyAndFable:
+            let sides = [weekly, fable].map { percentText($0)?.dropLast() }
+            guard sides.contains(where: { $0 != nil }) else { return unavailable }
+            return sides.map { $0.map(String.init) ?? unavailable }.joined(separator: "|")
 
         case .percent:
             return percentText(percent) ?? unavailable

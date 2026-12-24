@@ -75,6 +75,8 @@ private struct MenuBarLabel: View {
             percent: reading.percent,
             projectedAtReset: reading.projectedAtReset,
             resetsAt: reading.resetsAt,
+            weekly: model.sevenDayPercent,
+            fable: model.snapshot?.scopedWeeklyLimit(named: "Fable")?.percent,
             now: now
         )
 
@@ -86,7 +88,8 @@ private struct MenuBarLabel: View {
             Image(nsImage: MenuBarIcon.image(
                 percent: reading.percent,
                 severity: reading.severity,
-                showsCapDot: reading.willCapEarly,
+                // The two-number format is meant to be a plain circle and nothing more.
+                showsCapDot: reading.willCapEarly && format != .weeklyAndFable,
                 badge: status?.symbol,
                 label: reading.label
             ))
