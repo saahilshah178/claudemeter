@@ -258,21 +258,56 @@ public enum Keychain {
             admitting: identities, account: itemAccount() ?? NSUserName())
     }
 
-    /// The shared item's `acct` attribute, so the repair command names the item that is really
-    /// there rather than assuming it was written under the current short user name. Attributes
-    /// only — no `kSecReturnData` — so nothing is decrypted and no dialog can be raised.
-    static func itemAccount() -> String? {
+    /// The `acct` attribute of the item this app should be using, for the reads below and for the
+    /// repair command alike.
+    ///
+    /// A service name does not identify one item. Claude Code files its credential under the
+    /// user's short name, but a run without one leaves a second item under another account
+    /// (`unknown`), and that one need not hold a login at all. A search by service alone returns
+    /// whichever the Keychain lists first. Attributes only — no `kSecReturnData` — so nothing is
+    /// decrypted and no dialog can be raised.
+    static func itemAccount(service: String = Keychain.service) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        var items: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &items) == errSecSuccess,
+            let matches = items as? [[String: Any]]
+        else { return nil }
+        return preferredAccount(
+            among: matches.compactMap { attributes in
+                guard let account = attributes[kSecAttrAccount as String] as? String else {
+                    return nil
+                }
+                return (account, attributes[kSecAttrModificationDate as String] as? Date)
+            })
+    }
+
+    /// The current user's own item when there is one, otherwise the most recently written.
+    static func preferredAccount(
+        among items: [(account: String, modified: Date?)], userName: String = NSUserName()
+    ) -> String? {
+        if items.contains(where: { $0.account == userName }) { return userName }
+        return items.max {
+            ($0.modified ?? .distantPast) < ($1.modified ?? .distantPast)
+        }?.account
+    }
+
+    /// The predicate every single-item lookup shares, so the payload, the modification date and
+    /// the partition list can never come from different items.
+    private static func itemQuery(service: String) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-            let attributes = item as? [String: Any]
-        else { return nil }
-        return attributes[kSecAttrAccount as String] as? String
+        if let account = itemAccount(service: service) {
+            query[kSecAttrAccount as String] = account
+        }
+        return query
     }
 
     /// Run by the user in a terminal, deliberately, because `security` prompts for the login
@@ -311,12 +346,8 @@ public enum Keychain {
 
     /// Raw item data, before any interpretation.
     private static func readItemData(service: String, interactive: Bool) throws -> Data {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        var query = itemQuery(service: service)
+        query[kSecReturnData as String] = true
         // Belt and braces: the modern flag is what `SecItem` honours, and the legacy switch is
         // what the ACL prompt on a legacy keychain item honours. The credential item is a legacy
         // item, so the second one is the one that actually does the work here — but the flag
@@ -357,12 +388,8 @@ public enum Keychain {
     ///
     /// `nil` when there is no item, or when the attribute is missing.
     public static func modificationDate(service: String = Keychain.service) -> Date? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        var query = itemQuery(service: service)
+        query[kSecReturnAttributes as String] = true
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
             let attributes = item as? [String: Any]
@@ -538,14 +565,10 @@ extension Keychain {
     /// a question that only the old API can answer.
     public static func partitionIdentities() -> [String]? {
         // The same predicate the credential read uses, so the list reported here is the list on
-        // the item this app actually polls with. Naming an account instead would let the two
-        // diverge and turn a real lockout into a silent "unknown".
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecReturnRef as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        // the item this app actually polls with. A different one would let the two diverge and
+        // turn a real lockout into a silent "unknown".
+        var query = itemQuery(service: service)
+        query[kSecReturnRef as String] = true
 
         // Conditionally cast rather than forced: `kSecReturnRef` on a generic password hands back
         // a legacy keychain item today, and a build that ever gets something else back must
