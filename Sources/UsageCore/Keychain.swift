@@ -344,6 +344,69 @@ public enum Keychain {
         try parseCredentials(from: readItemData(service: service, interactive: interactive))
     }
 
+    /// Reads Claude Code's item the way Claude Code does, through `/usr/bin/security`.
+    ///
+    /// For when this app's own read has been refused. Every renewal by Claude Code resets the
+    /// partition list to `apple-tool:` alone, so no approval given to ClaudeMeter outlives the
+    /// next one — but the tool Claude Code writes with is always still admitted.
+    ///
+    /// Call only when `canReadThroughTool()`; the timeout takes down any dialog that appears
+    /// regardless.
+    static func readCredentialsThroughTool(timeout: TimeInterval = 2) -> ClaudeCredentials? {
+        guard let account = itemAccount(),
+            let output = runTool(
+                "/usr/bin/security",
+                arguments: ["find-generic-password", "-s", service, "-a", account, "-w"],
+                timeout: timeout)
+        else { return nil }
+        return try? parseCredentials(fromToolOutput: output)
+    }
+
+    /// `security -w` prints the payload and a newline, or hex when the payload holds anything it
+    /// considers unprintable.
+    static func parseCredentials(fromToolOutput output: Data) throws -> ClaudeCredentials {
+        let text = String(decoding: output, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return try parseCredentials(from: hexDecoded(text) ?? Data(text.utf8))
+    }
+
+    /// Whether the tool can be expected to read the item without a dialog of its own, which it
+    /// raises when the keychain is locked or the partition list does not admit it.
+    static func canReadThroughTool() -> Bool {
+        var status = SecKeychainStatus()
+        return SecKeychainGetStatus(nil, &status) == errSecSuccess
+            && status & SecKeychainStatus(kSecUnlockStateStatus) != 0
+            && partitionIdentities()?.contains(cliPartitionIdentity) == true
+    }
+
+    /// Standard output of a command that exited cleanly within `timeout`, otherwise `nil`.
+    /// The output goes through a pipe and is never logged: it is a credential.
+    static func runTool(_ path: String, arguments: [String], timeout: TimeInterval) -> Data? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        do { try process.run() } catch { return nil }
+
+        let pid = process.processIdentifier
+        let watchdog = DispatchSource.makeTimerSource(queue: .global())
+        watchdog.schedule(deadline: .now() + timeout)
+        watchdog.setEventHandler { kill(pid, SIGKILL) }
+        watchdog.resume()
+        // Ends when the process does, because that is what closes the write end.
+        let output = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        watchdog.cancel()
+
+        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+            return nil
+        }
+        return output
+    }
+
     /// Raw item data, before any interpretation.
     private static func readItemData(service: String, interactive: Bool) throws -> Data {
         var query = itemQuery(service: service)

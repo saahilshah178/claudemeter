@@ -411,11 +411,12 @@ Everything drawn from your transcripts carries on regardless.
 
 **A token of ClaudeMeter's own is the way to avoid Keychain prompts entirely.** The one thing the
 read-only arrangement cannot dodge is the reverse eviction: when `claude` renews, *it* writes the
-item, and that drops ClaudeMeter off the permitted list. ClaudeMeter never raises the resulting
-dialog on its own — the read is made with system dialogs suppressed, so it fails cleanly and the
-panel shows `Keychain access needed` with an *Authorize…* button you press when it suits you.
+item, and that drops ClaudeMeter off the permitted list. ClaudeMeter then reads the item through
+`/usr/bin/security`, the tool Claude Code itself uses and which stays permitted, so normally you
+see nothing. If that fails too, ClaudeMeter still raises no dialog on its own: the panel shows
+`Keychain access needed` with an *Authorize…* button you press when it suits you.
 
-To stop even that, press **Sign In with Claude** in Settings ▸ Credentials. Your browser opens,
+To stop depending on Claude Code's credential at all, press **Sign In with Claude** in Settings ▸ Credentials. Your browser opens,
 you authorize once, and ClaudeMeter gets a credential of its own. It goes into a Keychain item
 ClaudeMeter creates and is the sole writer of, so nothing ever resets its permitted list, no dialog
 can arise, and Claude Code's own credential is never read at all. The credential is checked against
@@ -505,7 +506,7 @@ The panel shows a notice at the top and adjusts what it trusts. There are four s
 | Sign in again | `Sign in again` | Credentials are present but beyond renewal — the refresh token has expired, been revoked, or was never there. |
 | Not signed in | `Not signed in` | No usable Claude Code credentials in the Keychain. |
 | Waiting for Claude Code | `Waiting for Claude Code` | The stored token has aged out. ClaudeMeter never renews Claude Code's token, because spending it retires the CLI's copy and saving the result locks the CLI out. Run any `claude` command, or give ClaudeMeter a token of its own. |
-| Keychain access needed | `Keychain access needed` | Claude Code rewrote its credential — the terminal CLI or the desktop app, whichever renewed — which reset the item's list of permitted programs. Press *Authorize…*, or sign in from Settings so it stops happening. |
+| Keychain access needed | `Keychain access needed` | Claude Code rewrote its credential — the terminal CLI or the desktop app, whichever renewed — which reset the item's list of permitted programs, and reading it through `security` failed too. Press *Authorize…*, or sign in from Settings so it stops happening. |
 
 While offline:
 
@@ -593,17 +594,17 @@ step, and it adds the missing programs to the list rather than replacing it. Run
 terminal, where `security` asks for your login password itself — the dialogs the CLI raises are
 torn down after two seconds, which is why *Always Allow* never manages to settle them.
 
-**`Keychain access needed`.** The mirror image of the above, and the one that is expected to happen
-from time to time: `claude` renewed its token, which rewrote the item and dropped *ClaudeMeter* off
-the permitted list. Nothing is broken and nothing needs repairing. Press *Authorize…* in the panel
+**`Keychain access needed`.** The mirror image of the above, and rare: `claude` renewed its token,
+which rewrote the item and dropped *ClaudeMeter* off the permitted list, and reading it through
+`/usr/bin/security` instead did not work either. Press *Authorize…* in the panel
 and approve once. ClaudeMeter deliberately does not raise that dialog by itself — its reads are
 made with system dialogs suppressed, so a refusal comes back as a value instead of as a modal
 window over whatever you were doing. To stop it recurring at all, press **Sign In with Claude** in
 Settings ▸ Credentials.
 
 Worth knowing if you use the Claude desktop app: it runs local Claude Code sessions and renews the
-same shared credential, so this appears on its renewal cadence — around every eight hours — even
-if you never open a terminal. Your transcripts and the statistics below the notice are read from
+same shared credential around every eight hours, so ClaudeMeter is dropped off the list on that
+cadence even if you never open a terminal. Your transcripts and the statistics below the notice are read from
 disk and are unaffected either way.
 
 **`Waiting for Claude Code`.** The stored access token has aged out and ClaudeMeter is deliberately

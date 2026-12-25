@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-import UsageCore
+@testable import UsageCore
 
 // These tests never call `Keychain.readCredentials()` or `Keychain.partitionIdentities()` —
 // that would touch the real login keychain. Everything goes through the pure
@@ -511,5 +511,32 @@ struct RefreshTokenPresenceTests {
         #expect(dropped.scopes == ["s"])
         #expect(dropped.clientID == "c")
         #expect(dropped.subscriptionType == "max")
+    }
+}
+
+@Suite("Reading through the security tool")
+struct KeychainToolTests {
+    private let json = #"{"claudeAiOauth":{"accessToken":"tok","expiresAt":1700000000000}}"#
+
+    @Test("Printed output parses with its trailing newline, as text or as hex")
+    func parsesOutput() throws {
+        let text = try Keychain.parseCredentials(fromToolOutput: Data((json + "\n").utf8))
+        let encoded = try Keychain.parseCredentials(fromToolOutput: Data((hex(json) + "\n").utf8))
+        #expect(text.accessToken == "tok")
+        #expect(encoded == text)
+    }
+
+    @Test("Output comes back only from a command that succeeds")
+    func exitStatus() {
+        #expect(Keychain.runTool("/bin/echo", arguments: ["hi"], timeout: 5) == Data("hi\n".utf8))
+        #expect(Keychain.runTool("/usr/bin/false", arguments: [], timeout: 5) == nil)
+        #expect(Keychain.runTool("/nonexistent", arguments: [], timeout: 5) == nil)
+    }
+
+    @Test("A command that hangs is killed")
+    func timesOut() {
+        let started = Date()
+        #expect(Keychain.runTool("/bin/sleep", arguments: ["20"], timeout: 0.2) == nil)
+        #expect(Date().timeIntervalSince(started) < 10)
     }
 }

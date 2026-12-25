@@ -261,8 +261,15 @@ permitted list. The response to that is the second half of the design — **Clau
 an authorization dialog on its own initiative.** Every automatic read is made with dialogs
 suppressed (`kSecUseAuthenticationUI` plus `SecKeychainSetUserInteractionAllowed(false)`), so a
 refusal comes back as `KeychainError.accessDenied`, a value the poll loop handles, instead of a
-modal window over whatever the user was doing. The panel then shows `Keychain access needed` with
-an *Authorize…* button, and that button is the only path in the app permitted to prompt.
+modal window over whatever the user was doing.
+
+A refused read is then retried through `/usr/bin/security find-generic-password`, the tool Claude
+Code itself uses. Every renewal leaves `apple-tool:` admitted, so this survives the eviction that no
+*Always Allow* does. It runs only when the keychain is unlocked and `apple-tool:` is on the list,
+since the tool would otherwise raise a dialog of its own; it is killed after two seconds; and if it
+fails it is not tried again until the item changes. The credential comes back over a pipe and is
+never logged. Only when that fails too does the panel show `Keychain access needed` with an
+*Authorize…* button, and that button is the only path in the app permitted to prompt.
 
 `CredentialStore` is an `actor`, and deliberately not `@MainActor`. Every Security-framework call
 in the app goes through it, so securityd round trips — and the modal wait when the user does

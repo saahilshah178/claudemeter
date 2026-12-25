@@ -79,6 +79,9 @@ public actor CredentialStore {
     /// current date differs, Claude Code has renewed and the cache is stale by definition.
     private var cachedModification: Date?
 
+    /// The modification date of the item the `security` tool last failed to read quietly.
+    private var toolRefusedModification: Date?
+
     private var partitionCache: (state: PartitionState, readAt: Date)?
 
     private let refresher: TokenRefresher
@@ -115,6 +118,21 @@ public actor CredentialStore {
             cached = resolved
             return resolved
         } catch let error as KeychainError where error.isAuthorizationProblem {
+            // Evicted by a Claude Code renewal, which leaves its own tool admitted. Tried once
+            // per version of the item: if it fails, polling it again would only fail again.
+            let modification = Keychain.modificationDate()
+            if modification == nil || modification != toolRefusedModification,
+                Keychain.canReadThroughTool()
+            {
+                if let stored = Keychain.readCredentialsThroughTool() {
+                    // The date from before the read, so a write landing during it is noticed.
+                    cachedModification = modification
+                    let resolved = ResolvedCredential(credentials: stored, source: .claudeCode)
+                    cached = resolved
+                    return resolved
+                }
+                toolRefusedModification = modification
+            }
             // Evicted, but the token in hand may still have life in it — being locked out of the
             // item says nothing about the validity of what was read from it earlier. Serving the
             // cache is what keeps the meter live across a Claude Code renewal until the token it

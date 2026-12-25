@@ -1165,7 +1165,8 @@ struct PanelView: View {
                 // renewal is roughly eight-hourly, so authorizing only buys until the next one.
                 detail: "Claude Code rewrote its credential — the terminal CLI or the Claude "
                     + "desktop app, whichever renewed the token — and that resets the list of "
-                    + "programs macOS lets read it. Authorize ClaudeMeter to carry on until the "
+                    + "programs macOS lets read it. ClaudeMeter could not read it the way Claude "
+                    + "Code does either. Authorize ClaudeMeter to carry on until the "
                     + "next renewal, or sign in from Settings to give it a credential of its own "
                     + "and stop this for good. The statistics below come from your local "
                     + "transcripts and are unaffected.",
